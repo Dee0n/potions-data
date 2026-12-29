@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Зелья</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#08080c">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="Зелья">
+<link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-180.png">
+<style>
+*{box-sizing:border-box;margin:0}html,body{min-height:100%;background:#08080c;color:#e9e3d6;font:17px/1.45 -apple-system,system-ui,sans-serif;-webkit-text-size-adjust:100%}
+body{display:grid;place-items:center;min-height:100vh;min-height:100dvh;padding:calc(env(safe-area-inset-top,0px) + 24px) 22px calc(env(safe-area-inset-bottom,0px) + 24px)}
+main{width:100%;max-width:360px;text-align:center}main>img{width:104px;height:104px;border-radius:24px;display:block;margin:0 auto 18px}h1{font-size:27px;font-weight:600;letter-spacing:.01em}p{color:#aaa5b2;margin-top:8px}
+ol{list-style:none;padding:0;margin:26px 0 0;text-align:left;counter-reset:n}li{counter-increment:n;display:grid;grid-template-columns:30px 1fr;gap:12px;padding:13px 0;border-top:1px solid #23222b}li::before{content:counter(n);width:28px;height:28px;border-radius:50%;background:#23222b;color:#dcc48c;font-weight:600;font-size:15px;display:grid;place-items:center}li svg{width:19px;height:19px;vertical-align:-3px;margin:0 2px}
+input{width:100%;height:54px;margin-top:22px;border-radius:16px;border:1px solid #34333f;background:#15141b;color:#fff;font:600 20px/1 ui-monospace,monospace;text-align:center;letter-spacing:.1em;text-transform:uppercase}input:focus{outline:2px solid #dcc48c;outline-offset:1px}
+button{width:100%;height:54px;margin-top:14px;border:0;border-radius:16px;background:#dcc48c;color:#1c1a21;font-family:inherit;font-weight:600;font-size:18px}button.l{background:none;color:#aaa5b2;font-weight:400;font-size:16px}.bar{height:8px;border-radius:4px;background:#23222b;margin-top:26px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:#dcc48c}.err{color:#e58a96}code{color:#fff;font:600 17px ui-monospace,monospace;-webkit-user-select:all;user-select:all}
+</style></head><body><main></main><script>
+(() => {
+// Общее для загрузчика и игры: узнать версию, скачать, расшифровать кодом из ссылки, положить в память телефона.
+const Net = (() => {
+  const B = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)), T = new TextEncoder(), box = () => caches.open('game');
+  const code = () => { try { return localStorage.getItem('zcode') || ''; } catch (e) { return ''; } }, clean = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const WAIT = 12000, guard = () => { const a = new AbortController(); let t; const go = () => { clearTimeout(t); t = setTimeout(() => a.abort(), WAIT); }; go(); return { signal: a.signal, go, end: () => clearTimeout(t) }; };
+  const info = async () => { const g = guard(); try { const r = await fetch('v.json?' + Date.now(), { cache: 'no-store', signal: g.signal }); if (!r.ok) throw Error('сеть'); return await r.json(); } finally { g.end(); } };
+  // сеть бывает плохой: зависшее скачивание обрываем и пробуем снова, каждый раз заново спрашивая, какой файл свежий
+  async function get(c, on) { for (let k = 1; ; k++) try { return await load(await info(), c, on); } catch (e) { if (e.message === 'код' || k === 3) throw e; await new Promise(r => setTimeout(r, 1500 * k)); } }
+  async function load(i, c, on = () => { }) {
+    const g = guard(); let all; try { all = await body(i, g, on); } finally { g.end(); }
+    return open(i, c, all);
+  }
+  async function body(i, g, on) {
+    const r = await fetch(i.f, { signal: g.signal }); if (!r.ok) throw Error('сеть'); const rd = r.body.getReader(), all = new Uint8Array(i.size); let n = 0;
+    for (; ;) { const { done, value } = await rd.read(); g.go(); if (done) break; if (n + value.length > i.size) throw Error('сеть'); all.set(value, n); n += value.length; on(Math.floor(n / i.size * 100)); } if (n !== i.size) throw Error('сеть'); return all;
+  }
+  async function open(i, c, all) {
+    const k0 = await crypto.subtle.importKey('raw', T.encode(clean(c)), 'PBKDF2', false, ['deriveKey']), k = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: B(i.salt), iterations: i.iter }, k0, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    let z; try { z = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: B(i.iv), additionalData: T.encode(i.v) }, k, all); } catch (e) { throw Error('код'); }
+    const html = await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('gzip'))).text(); await (await box()).put('./_game', new Response(html, { headers: { 'content-type': 'text/html;charset=utf-8', 'x-v': i.v, 'x-n': String(i.n) } }));
+    localStorage.setItem('zcode', clean(c)); localStorage.setItem('zver', i.n + '|' + i.v); return html;
+  }
+  const saved = async () => { const r = await (await box()).match('./_game'); return r ? r.text() : null; }, cur = () => { const a = (localStorage.getItem('zver') || '0|').split('|'); return { n: +a[0], v: a[1] }; };
+  // вторая копия сохранения в другом хранилище: если первая пропала, загрузчик вернёт её до запуска игры
+  let last = '', kt = 0; const keep = s => { last = s; if (!kt) kt = setTimeout(async () => { kt = 0; try { await (await caches.open('save')).put('./_save', new Response(last)); } catch (e) { } }, 1500); };
+  const heal = async () => { try { if (localStorage.getItem('potions1')) return false; const r = await (await caches.open('save')).match('./_save'), s = r && await r.text(); if (!s || !(JSON.parse(s).lvl >= 1)) return false; localStorage.setItem('potions1', s); return true; } catch (e) { return false; } };
+  return { keep, heal, info, get, saved, cur, code, clean };
+})();
+
+const M = document.querySelector('main'), H = (t, b) => { M.innerHTML = '<img src="icon-180.png" alt=""><h1>' + t + '</h1>' + b; }, Q = s => M.querySelector(s);
+const app = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches, ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent);
+let hash = ''; try { hash = Net.clean(decodeURIComponent(location.hash.slice(1))); } catch (e) { }
+const start = html => { document.open(); document.write(html); document.close(); };
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
+function install() {
+  const sh = '<svg viewBox="0 0 24 24" fill="none" stroke="#dcc48c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="стрелка вверх из квадрата"><path d="M12 15V3M8 6.500 12 3l4 3.500M8 10H6v11h12V10h-2"/></svg>';
+  H('Зелья', '<p>Ставится как обычная игра и работает без интернета.</p><ol><li><span>Открой эту страницу в <b>Safari</b>, если она открылась внутри мессенджера.</span></li><li><span>Нажми «Поделиться» ' + sh + '. В новых iOS она может прятаться под «•••».</span></li><li><span>Выбери «На экран „Домой“» и «Добавить».</span></li><li><span>Запускай с нового значка.' + (hash ? ' Если спросит код: <code>' + hash.replace(/(.{5})(?=.)/g, '$1-') + '</code>' : '') + '</span></li></ol><p>Уже установлена? Новый значок не добавляй: у каждого значка свой прогресс.</p>');
+}
+function ask(err) {
+  H('Код', '<p' + (err ? ' class="err">Код не подошёл, проверь буквы.' : '>Он написан в сообщении рядом со ссылкой.') + '</p><form><input aria-label="Код" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="24"><button>Открыть</button></form>');
+  Q('form').onsubmit = e => { e.preventDefault(); const c = Net.clean(Q('input').value); if (c) get(c); };
+}
+async function get(c) {
+  H('Зелья', '<p>Скачиваю, это один раз.</p><div class="bar"><i></i></div>');
+  try { if (typeof DecompressionStream === 'undefined') throw Error('старый'); const h = await Net.get(c, p => { const b = Q('.bar i'); if (b) b.style.width = p + '%'; }); start(h); }
+  catch (e) { if (e.message === 'код') return ask(true); H(e.message === 'старый' ? 'Нужна iOS 16.4 или новее' : 'Не скачалось', '<p>' + (e.message === 'старый' ? 'Обнови систему в Настройках айфона.' : 'Проверь интернет и попробуй ещё раз.') + '</p><button>Повторить</button>'); Q('button').onclick = () => get(c); }
+}
+(async () => {
+  if (ios && !app) return install(); await Net.heal(); let h = null; try { h = await Net.saved(); } catch (e) { } if (h) return start(h); const c = hash || Net.code(); c ? get(c) : ask(false);
+})();
+})();
+</script></body></html>
